@@ -39,6 +39,9 @@
   outline 40%（約1.55:1）にした。値は軸の数字で読むので補助線に3:1は求めない
 - フォント1.5倍: 切れ・重なりなし。設定ボタン「14A で放電した場合」が2行に折れたため
   「放電 14A」に短縮し、条件は残り時間の後ろに書く形にした
+- 各カードはアコーディオン。見出し（名前＋最新値）は常に出し、タップでグラフを開閉する。
+  見出しの並べ替えボタンで↑↓移動（並べ替え中はグラフを畳んで見出しだけにする）。
+  並び順・開閉状態はSharedPreferences（`battery_prefs`）に保存し、再起動後も保たれることを確認
 - 縦軸の数字幅をグラフごとに合わせるとカード間で横軸の位置がずれる。共通の雛形文字列
   （`-00.0%`）の幅で左余白を決めて揃えている
 
@@ -356,7 +359,8 @@ info/karuru/cariot/
 │   ├── BatteryHistory.kt           # /data応答のパース・ah差分からの電流算出・充電率/残り時間、純粋ロジック、TDD済み
 │   ├── BatteryHistoryClient.kt     # GET /data の非同期ポーリング（OkHttp）
 │   ├── BatteryHistoryRepository.kt # 期間ごとの取得結果をプロセス内キャッシュ（自動再取得しない）
-│   └── BatterySettingsStore.kt     # 容量・想定放電電流の永続化
+│   ├── HistoryLayout.kt            # グラフの並び順・開閉状態の文字列化と並べ替え、純粋ロジック、TDD済み
+│   └── BatterySettingsStore.kt     # 容量・想定放電電流・並び順・開閉状態の永続化
 ├── location/
 │   └── LocationTracker.kt          # FusedLocationProviderClientで直近位置をキャッシュするだけの薄いクラス
 ├── service/
