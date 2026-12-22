@@ -1,5 +1,7 @@
 package info.karuru.cariot.ui.battery
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,7 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -22,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,6 +50,8 @@ import info.karuru.cariot.history.BatteryHistoryRepository
 import info.karuru.cariot.history.BatterySettings
 import info.karuru.cariot.history.BatterySettingsStore
 import info.karuru.cariot.history.CAPACITY_CHOICES
+import info.karuru.cariot.history.HistoryChart
+import info.karuru.cariot.history.HistoryLayout
 import info.karuru.cariot.history.HistoryRange
 import info.karuru.cariot.history.HistoryState
 import info.karuru.cariot.state.CarIotState
@@ -73,6 +84,11 @@ fun BatteryHistorySection(modifier: Modifier = Modifier) {
   val settingsStore = remember { BatterySettingsStore(context.applicationContext) }
   var settings by remember { mutableStateOf(settingsStore.load()) }
   var range by rememberSaveable { mutableStateOf(HistoryRange.H24) }
+  var reordering by rememberSaveable { mutableStateOf(false) }
+  fun update(s: BatterySettings) {
+    settings = s
+    settingsStore.save(s)
+  }
 
   val connectedName by CarIotState.deviceName.collectAsStateWithLifecycle()
   // 未接続でも履歴は見られるよう、最後に接続したESP32の名前で代用する
@@ -99,6 +115,14 @@ fun BatteryHistorySection(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+      }
+      // 並べ替え中はグラフを畳んで見出しだけにする（縦に長いままだと動かした先が見えない）
+      IconButton(onClick = { reordering = !reordering }) {
+        if (reordering) {
+          Icon(Icons.Filled.Check, contentDescription = "並べ替えを終了")
+        } else {
+          Icon(Icons.Filled.SwapVert, contentDescription = "グラフを並べ替え")
+        }
       }
       Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
         if (state.loading) {
@@ -133,45 +157,112 @@ fun BatteryHistorySection(modifier: Modifier = Modifier) {
       else -> {
         // 横軸の右端は取得時刻。グラフを開いたままでも軸がずれないよう固定する
         val axis = axisFor(range, state.fetchedAtMillis ?: points.last().tsMillis)
-        ChargeCard(points, axis, settings) { s ->
-          settings = s
-          settingsStore.save(s)
+        val order = settings.chartOrder
+        order.forEachIndexed { i, chart ->
+          val controls = CardControls(
+              expanded = !reordering && chart !in settings.collapsed,
+              onToggle = {
+                val c = settings.collapsed
+                update(settings.copy(collapsed = if (chart in c) c - chart else c + chart))
+              },
+              reordering = reordering,
+              onMoveUp = if (i > 0) {
+                { update(settings.copy(chartOrder = HistoryLayout.move(order, chart, -1))) }
+              } else {
+                null
+              },
+              onMoveDown = if (i < order.lastIndex) {
+                { update(settings.copy(chartOrder = HistoryLayout.move(order, chart, +1))) }
+              } else {
+                null
+              },
+          )
+          key(chart) {
+            when (chart) {
+              HistoryChart.CHARGE -> ChargeCard(points, axis, settings, controls) { update(it) }
+              HistoryChart.CURRENT -> CurrentCard(points, axis, controls)
+              HistoryChart.VOLTAGE -> VoltageCard(points, axis, controls)
+              HistoryChart.TEMP -> TempCard(points, axis, controls)
+            }
+          }
         }
-        CurrentCard(points, axis)
-        VoltageCard(points, axis)
-        TempCard(points, axis)
       }
     }
   }
 }
 
+// アコーディオンの開閉と並べ替えの操作。
+data class CardControls(
+    val expanded: Boolean,
+    val onToggle: () -> Unit,
+    val reordering: Boolean,
+    // null は端にいて、その方向へは動かせないことを表す
+    val onMoveUp: (() -> Unit)?,
+    val onMoveDown: (() -> Unit)?,
+)
+
+// 見出し（名前＋最新値）は常に出し、グラフと補足は開いたときだけ出す。
+// 閉じても最新値は読めるので、よく見るものだけ開いておく使い方ができる。
 @Composable
 private fun HistoryCard(
     label: String,
     value: String?,
     unit: String,
+    controls: CardControls,
     sub: @Composable () -> Unit = {},
     chart: @Composable () -> Unit,
 ) {
   Card(modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.padding(16.dp)) {
-      Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 4.dp)) {
-        AutoSizeValueText(
-            text = value ?: "--",
-            style = MaterialTheme.typography.displaySmall.copy(fontSize = 28.sp),
-            color = if (value != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Text(
-            unit,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
-        )
+      Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = if (controls.reordering) {
+            Modifier
+          } else {
+            Modifier.clickable(onClickLabel = if (controls.expanded) "グラフを閉じる" else "グラフを開く") {
+              controls.onToggle()
+            }
+          },
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 4.dp)) {
+            AutoSizeValueText(
+                text = value ?: "--",
+                style = MaterialTheme.typography.displaySmall.copy(fontSize = 28.sp),
+                color = if (value != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(
+                unit,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
+            )
+          }
+        }
+        if (controls.reordering) {
+          IconButton(onClick = { controls.onMoveUp?.invoke() }, enabled = controls.onMoveUp != null) {
+            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "$label を上へ")
+          }
+          IconButton(onClick = { controls.onMoveDown?.invoke() }, enabled = controls.onMoveDown != null) {
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "$label を下へ")
+          }
+        } else {
+          // 見出し全体がタップ領域。アイコンは開閉状態を示すだけなので読み上げ対象から外す
+          Icon(
+              if (controls.expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       }
-      sub()
-      Box(modifier = Modifier.padding(top = 10.dp)) { chart() }
+      AnimatedVisibility(visible = controls.expanded) {
+        Column {
+          sub()
+          Box(modifier = Modifier.padding(top = 10.dp)) { chart() }
+        }
+      }
     }
   }
 }
@@ -188,6 +279,7 @@ private fun ChargeCard(
     points: List<BatteryHistoryPoint>,
     axis: TimeAxis,
     settings: BatterySettings,
+    controls: CardControls,
     onSettingsChange: (BatterySettings) -> Unit,
 ) {
   val lastAh = points.lastOrNull { it.ah != null }?.ah
@@ -197,6 +289,7 @@ private fun ChargeCard(
       label = "充電量",
       value = percent?.let { "%.1f".format(it) },
       unit = "%",
+      controls = controls,
       sub = {
         SubText(
             buildString {
@@ -254,12 +347,13 @@ private fun ChoiceButton(text: String, choices: List<Float>, format: (Float) -> 
 }
 
 @Composable
-private fun CurrentCard(points: List<BatteryHistoryPoint>, axis: TimeAxis) {
+private fun CurrentCard(points: List<BatteryHistoryPoint>, axis: TimeAxis, controls: CardControls) {
   val last = points.lastOrNull { it.currentA != null }
   HistoryCard(
       label = "平均電流（充電＋／放電−）",
       value = last?.currentA?.let { "%+.2f".format(it) },
       unit = "A",
+      controls = controls,
       sub = { SubText(last?.powerW?.let { "%+.1f W".format(it) } ?: "-- W") },
   ) {
     TimeSeriesChart(
@@ -275,7 +369,7 @@ private fun CurrentCard(points: List<BatteryHistoryPoint>, axis: TimeAxis) {
 }
 
 @Composable
-private fun VoltageCard(points: List<BatteryHistoryPoint>, axis: TimeAxis) {
+private fun VoltageCard(points: List<BatteryHistoryPoint>, axis: TimeAxis, controls: CardControls) {
   val main = points.lastOrNull { it.main != null }?.main
   val sub = points.lastOrNull { it.sub != null }?.sub
   val mainColor = MaterialTheme.colorScheme.primary
@@ -284,6 +378,7 @@ private fun VoltageCard(points: List<BatteryHistoryPoint>, axis: TimeAxis) {
       label = "電圧 main",
       value = main?.let { "%.3f".format(it) },
       unit = "V",
+      controls = controls,
       sub = {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
           Legend("main", mainColor, dashed = false)
@@ -332,9 +427,9 @@ private fun Legend(text: String, color: Color, dashed: Boolean) {
 }
 
 @Composable
-private fun TempCard(points: List<BatteryHistoryPoint>, axis: TimeAxis) {
+private fun TempCard(points: List<BatteryHistoryPoint>, axis: TimeAxis, controls: CardControls) {
   val last = points.lastOrNull { it.temp != null }?.temp
-  HistoryCard(label = "基板温度", value = last?.let { "%.1f".format(it) }, unit = "°C") {
+  HistoryCard(label = "基板温度", value = last?.let { "%.1f".format(it) }, unit = "°C", controls = controls) {
     TimeSeriesChart(
         times = points.map { it.tsMillis },
         segmentStarts = points.map { it.segmentStart },
