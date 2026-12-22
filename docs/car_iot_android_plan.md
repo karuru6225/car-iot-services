@@ -478,7 +478,7 @@ BLE接続できない環境では計測値が常にnullでプレースホルダ�
 
 ---
 
-## Phase 10（計画）: バッテリータブにサーバー履歴グラフを追加
+## Phase 10: バッテリータブにサーバー履歴グラフを追加（2026-12-22実装、実機確認は`car_iot_android/CONTEXT.md`）
 
 Grafana（別リポジトリclaude-opentelemetryの`iot-monitor`ダッシュボード）で見ている
 バッテリー系の時系列を、アプリのバッテリータブでも見られるようにする。
@@ -519,9 +519,10 @@ Grafana（別リポジトリclaude-opentelemetryの`iot-monitor`ダッシュボ�
 ### 着手前の確認
 
 Googleフェデレーションのユーザーは`allow_admin_create_user_only = true`でも
-Cognitoに自動作成される可能性がある（未検証）。そうなら見知らぬGoogleアカウントで
+Cognitoに自動作成される（AWSドキュメントで確認）。そうなら見知らぬGoogleアカウントで
 `/data`を読めてしまう。`POST /obd`も同じ状態だが読み取りの方が影響が大きいため、
-実挙動を確認し、必要ならLambda側で`cognito:groups`チェックを入れる。
+Lambda側で`cognito:groups`チェックを入れるかは未決（自分のアカウントがグループに
+入っていないと自分も締め出すため、所属を確認してから判断する）。
 
 ### 検証
 

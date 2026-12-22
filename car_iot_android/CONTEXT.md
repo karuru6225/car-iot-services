@@ -25,8 +25,27 @@
 | - | テーマ切り替え＋PiP（Phase9より先行実装） | 完了（エミュレータ確認済み、下記参照。**PiPの実データ表示・実機での自動遷移は次回実機接続時の宿題**） |
 | - | UIデザイン刷新（計器盤テーマ、Phase9より先行実装） | 完了（エミュレータ確認済み、下記参照） |
 | 9 | 仕上げ | 未着手 |
+| 10 | バッテリータブのサーバー履歴グラフ | 完了（実機確認済み、下記参照） |
 
 次にやるならPhase 9（仕上げ: アイコン・署名設定等）から。設計は`docs/car_iot_android_plan.md`にまとめてある。
+
+### バッテリー履歴グラフ実機検証メモ（2026/12/22、Pixel 10a、ESP32未接続）
+
+- 未接続でも最後に接続したESP32の名前（`UploadStatusStore.lastDeviceId()`）から
+  `esp32-gw-{mac6}`前方一致で絞れ、24h/30dとも実データが表示された。30日分の取得は約20秒
+- 充電量81.8%（163.6Ah/200Ah）、残り11時間40分（14A放電時）。Grafanaの充電量パネルと同じ式
+- WCAG（カード面＝surfaceContainerHighest基準）: 線はprimaryが最低3.27:1（GaugePanel）、
+  軸の数字onSurfaceVariantは最低4.80:1。補助線はoutlineVariantだと1.03〜1.06:1で見えず、
+  outline 40%（約1.55:1）にした。値は軸の数字で読むので補助線に3:1は求めない
+- フォント1.5倍: 切れ・重なりなし。設定ボタン「14A で放電した場合」が2行に折れたため
+  「放電 14A」に短縮し、条件は残り時間の後ろに書く形にした
+- 縦軸の数字幅をグラフごとに合わせるとカード間で横軸の位置がずれる。共通の雛形文字列
+  （`-00.0%`）の幅で左余白を決めて揃えている
+
+**未解決（サーバー側）**: `GET /data`（query Lambda）は`cognito:groups`を見ていない。
+Googleフェデレーションのユーザーはセルフサインアップ無効でも自動作成されるため
+（AWSドキュメント「新規ユーザーは管理API**またはフェデレーションでのサインイン**で作られる」）、
+無関係なGoogleアカウントでも読める状態。アプリ追加前からある問題で、対応方針は未決。
 
 ### UIデザイン刷新メモ（2026/08）
 
@@ -299,6 +318,8 @@ info/karuru/cariot/
 ├── ui/
 │   ├── connection/ConnectionScreen.kt  # 接続タブ（サインイン/接続/自動起動/位置情報許可/テーマ切替/PiP設定）
 │   ├── battery/BatteryScreen.kt        # バッテリータブ（ヒーロー1＋小タイル3のベントー構成）
+│   ├── battery/BatteryHistorySection.kt # バッテリータブ下段の「履歴（サーバー）」（期間切替・4カード）
+│   ├── battery/TimeSeriesChart.kt      # 履歴グラフのCanvas自前描画（欠損区間は線を切る）
 │   ├── obd/ObdScreen.kt                # OBDタブ（35項目グリッド表示）
 │   ├── theme/
 │   │   ├── AppTheme.kt              # テーマenum(NIGHT/DAY)
@@ -331,6 +352,11 @@ info/karuru/cariot/
 ├── upload/
 │   ├── RuntimeSegmentThrottle.kt   # dataSync 6時間上限へのスロットリング判定、純粋ロジック、TDD済み
 │   └── ObdUploader.kt              # JSON変換（TDD済み）+ OkHttpでのバッチ送信
+├── history/
+│   ├── BatteryHistory.kt           # /data応答のパース・ah差分からの電流算出・充電率/残り時間、純粋ロジック、TDD済み
+│   ├── BatteryHistoryClient.kt     # GET /data の非同期ポーリング（OkHttp）
+│   ├── BatteryHistoryRepository.kt # 期間ごとの取得結果をプロセス内キャッシュ（自動再取得しない）
+│   └── BatterySettingsStore.kt     # 容量・想定放電電流の永続化
 ├── location/
 │   └── LocationTracker.kt          # FusedLocationProviderClientで直近位置をキャッシュするだけの薄いクラス
 ├── service/
