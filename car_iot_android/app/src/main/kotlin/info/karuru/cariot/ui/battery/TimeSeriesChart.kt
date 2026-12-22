@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -25,6 +26,8 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
+
+private const val AXIS_LABEL_TEMPLATE = "-00.0%"
 
 data class ChartSeries(
     val values: List<Float?>,
@@ -61,8 +64,14 @@ fun TimeSeriesChart(
     zeroLine: Boolean = false,
 ) {
   val measurer = rememberTextMeasurer()
-  val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-  val gridColor = MaterialTheme.colorScheme.outlineVariant
+  // labelSmall の広い字間は見出し用。軸の数字に使うと「1 8 : 0 0」と間延びするため詰める
+  val labelStyle = MaterialTheme.typography.labelSmall.copy(
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      letterSpacing = 0.5.sp,
+  )
+  // outlineVariant はカード面とほぼ同色(1.03〜1.06:1)で見えない。補助線は値を読む
+  // ためのものではないので 3:1 は要らないが、存在は分かる程度(約1.55:1)に出す
+  val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
   val axisColor = MaterialTheme.colorScheme.outline
   val zone = ZoneId.systemDefault()
 
@@ -84,9 +93,14 @@ fun TimeSeriesChart(
     hi = ceil(hi / step) * step
     val ticks = generateSequence(lo) { it + step }.takeWhile { it <= hi + step / 2f }.toList()
 
-    // 左余白は目盛り数字の最大幅に合わせる（文字拡大で幅が変わるため実測する）
+    // 左余白は全グラフ共通の雛形文字列の幅で決める。グラフごとに数字の幅へ合わせると
+    // 縦に並んだカード間で時刻の位置がずれ、同じ時刻を見比べにくくなるため。
+    // 文字拡大で幅が変わるので固定dpではなく実測する
     val tickLabels = ticks.map { measurer.measure(valueLabel(it), labelStyle) }
-    val left = (tickLabels.maxOf { it.size.width } + 6.dp.toPx())
+    val left = maxOf(
+        measurer.measure(AXIS_LABEL_TEMPLATE, labelStyle).size.width,
+        tickLabels.maxOf { it.size.width },
+    ) + 6.dp.toPx()
     val timeLabelHeight = measurer.measure("0", labelStyle).size.height
     val bottom = size.height - timeLabelHeight - 4.dp.toPx()
     val top = timeLabelHeight / 2f

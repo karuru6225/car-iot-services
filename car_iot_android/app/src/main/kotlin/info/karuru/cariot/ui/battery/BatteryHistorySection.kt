@@ -201,7 +201,7 @@ private fun ChargeCard(
         SubText(
             buildString {
               append(lastAh?.let { "%.2f Ah".format(it) } ?: "-- Ah")
-              remaining?.let { append(" ・ 残り ${formatRemaining(it)}") }
+              remaining?.let { append(" ・ 残り ${formatRemaining(it)}（%.0fA放電時）".format(settings.assumedCurrentA)) }
             },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -212,7 +212,7 @@ private fun ChargeCard(
               onSelect = { onSettingsChange(settings.copy(capacityAh = it)) },
           )
           ChoiceButton(
-              text = "%.0fA で放電した場合".format(settings.assumedCurrentA),
+              text = "放電 %.0fA".format(settings.assumedCurrentA),
               choices = ASSUMED_CURRENT_CHOICES,
               format = { "%.0f A".format(it) },
               onSelect = { onSettingsChange(settings.copy(assumedCurrentA = it)) },
@@ -237,7 +237,11 @@ private fun ChargeCard(
 private fun ChoiceButton(text: String, choices: List<Float>, format: (Float) -> String, onSelect: (Float) -> Unit) {
   var open by remember { mutableStateOf(false) }
   Box {
-    TextButton(onClick = { open = true }) { Text("$text ▾", style = MaterialTheme.typography.labelLarge) }
+    // 文字はアクセント色にしない。小さな文字にアクセント色を使うとテーマによって
+    // 4.5:1 を満たせない（~/.claude/UI_DESIGN.md 8章）
+    TextButton(onClick = { open = true }) {
+      Text("$text ▾", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+    }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
       choices.forEach { c ->
         DropdownMenuItem(text = { Text(format(c)) }, onClick = {
