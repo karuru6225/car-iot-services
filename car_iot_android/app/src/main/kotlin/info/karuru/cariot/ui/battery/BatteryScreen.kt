@@ -64,6 +64,7 @@ fun BatteryScreen() {
         SmallTile(item, modifier = Modifier.weight(1f))
       }
     }
+    BatteryHistorySection(modifier = Modifier.padding(top = 12.dp))
   }
 }
 

@@ -1,0 +1,343 @@
+package info.karuru.cariot.ui.battery
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import info.karuru.cariot.auth.AuthStore
+import info.karuru.cariot.history.ASSUMED_CURRENT_CHOICES
+import info.karuru.cariot.history.BatteryHistory
+import info.karuru.cariot.history.BatteryHistoryPoint
+import info.karuru.cariot.history.BatteryHistoryRepository
+import info.karuru.cariot.history.BatterySettings
+import info.karuru.cariot.history.BatterySettingsStore
+import info.karuru.cariot.history.CAPACITY_CHOICES
+import info.karuru.cariot.history.HistoryRange
+import info.karuru.cariot.history.HistoryState
+import info.karuru.cariot.state.CarIotState
+import info.karuru.cariot.ui.meter.AutoSizeValueText
+import info.karuru.cariot.upload.UploadStatusStore
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
+
+private fun axisFor(range: HistoryRange, endMillis: Long): TimeAxis {
+  val start = endMillis - range.duration.toMillis()
+  return when (range) {
+    HistoryRange.H24 -> TimeAxis(start, endMillis, 6, DateTimeFormatter.ofPattern("H:mm"))
+    HistoryRange.D7 -> TimeAxis(start, endMillis, 24, DateTimeFormatter.ofPattern("M/d"))
+    HistoryRange.D30 -> TimeAxis(start, endMillis, 24 * 7, DateTimeFormatter.ofPattern("M/d"))
+  }
+}
+
+// バッテリータブ下段の「履歴」。上段の計測値はBLE接続中の生値、こちらはサーバーに
+// 蓄積された値で、接続していなくても見られる。出どころが違うことを見出しで明示する。
+//
+// 表示する系列はGrafana（claude-opentelemetryのiot-monitorダッシュボード）の
+// バッテリー系パネルに対応させている（docs/car_iot_android_plan.md Phase 10）。
+@Composable
+fun BatteryHistorySection(modifier: Modifier = Modifier) {
+  val context = LocalContext.current
+  val authStore = remember { AuthStore(context.applicationContext) }
+  val settingsStore = remember { BatterySettingsStore(context.applicationContext) }
+  var settings by remember { mutableStateOf(settingsStore.load()) }
+  var range by rememberSaveable { mutableStateOf(HistoryRange.H24) }
+
+  val connectedName by CarIotState.deviceName.collectAsStateWithLifecycle()
+  // 未接続でも履歴は見られるよう、最後に接続したESP32の名前で代用する
+  val savedName = remember { UploadStatusStore(context).lastDeviceId() }
+  val bleName = connectedName.ifEmpty { savedName }
+  val states by BatteryHistoryRepository.states.collectAsStateWithLifecycle()
+  val state = states[range] ?: HistoryState()
+
+  LaunchedEffect(range, bleName) {
+    BatteryHistoryRepository.loadIfAbsent(range, bleName, authStore)
+  }
+
+  Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Text(
+          "履歴（サーバー）",
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.weight(1f),
+      )
+      state.fetchedAtMillis?.let {
+        Text(
+            "${clockFormat.format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))} 取得",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        if (state.loading) {
+          CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+        } else {
+          IconButton(onClick = { BatteryHistoryRepository.refresh(range, bleName, authStore) }) {
+            Icon(Icons.Filled.Refresh, contentDescription = "履歴を更新")
+          }
+        }
+      }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      HistoryRange.entries.forEach { r ->
+        FilterChip(selected = r == range, onClick = { range = r }, label = { Text(r.label) })
+      }
+    }
+
+    state.error?.let {
+      Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+    }
+
+    val points = state.points
+    when {
+      points == null -> if (state.loading) {
+        Text("取得中…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+      points.isEmpty() -> Text(
+          "この期間のデータはありません",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      else -> {
+        // 横軸の右端は取得時刻。グラフを開いたままでも軸がずれないよう固定する
+        val axis = axisFor(range, state.fetchedAtMillis ?: points.last().tsMillis)
+        ChargeCard(points, axis, settings) { s ->
+          settings = s
+          settingsStore.save(s)
+        }
+        CurrentCard(points, axis)
+        VoltageCard(points, axis)
+        TempCard(points, axis)
+      }
+    }
+  }
+}
+
+@Composable
+private fun HistoryCard(
+    label: String,
+    value: String?,
+    unit: String,
+    sub: @Composable () -> Unit = {},
+    chart: @Composable () -> Unit,
+) {
+  Card(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.padding(16.dp)) {
+      Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 4.dp)) {
+        AutoSizeValueText(
+            text = value ?: "--",
+            style = MaterialTheme.typography.displaySmall.copy(fontSize = 28.sp),
+            color = if (value != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Text(
+            unit,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
+        )
+      }
+      sub()
+      Box(modifier = Modifier.padding(top = 10.dp)) { chart() }
+    }
+  }
+}
+
+@Composable
+private fun SubText(text: String) {
+  Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+private fun formatRemaining(sec: Long): String = "%d時間%02d分".format(sec / 3600, sec % 3600 / 60)
+
+@Composable
+private fun ChargeCard(
+    points: List<BatteryHistoryPoint>,
+    axis: TimeAxis,
+    settings: BatterySettings,
+    onSettingsChange: (BatterySettings) -> Unit,
+) {
+  val lastAh = points.lastOrNull { it.ah != null }?.ah
+  val percent = lastAh?.let { BatteryHistory.chargePercent(it, settings.capacityAh) }
+  val remaining = lastAh?.let { BatteryHistory.remainingSeconds(it, settings.assumedCurrentA) }
+  HistoryCard(
+      label = "充電量",
+      value = percent?.let { "%.1f".format(it) },
+      unit = "%",
+      sub = {
+        SubText(
+            buildString {
+              append(lastAh?.let { "%.2f Ah".format(it) } ?: "-- Ah")
+              remaining?.let { append(" ・ 残り ${formatRemaining(it)}") }
+            },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          ChoiceButton(
+              text = "容量 %.0fAh".format(settings.capacityAh),
+              choices = CAPACITY_CHOICES,
+              format = { "%.0f Ah".format(it) },
+              onSelect = { onSettingsChange(settings.copy(capacityAh = it)) },
+          )
+          ChoiceButton(
+              text = "%.0fA で放電した場合".format(settings.assumedCurrentA),
+              choices = ASSUMED_CURRENT_CHOICES,
+              format = { "%.0f A".format(it) },
+              onSelect = { onSettingsChange(settings.copy(assumedCurrentA = it)) },
+          )
+        }
+      },
+  ) {
+    TimeSeriesChart(
+        times = points.map { it.tsMillis },
+        segmentStarts = points.map { it.segmentStart },
+        series = listOf(
+            ChartSeries(points.map { p -> p.ah?.let { BatteryHistory.chargePercent(it, settings.capacityAh) } }, MaterialTheme.colorScheme.primary),
+        ),
+        axis = axis,
+        minSpan = 2f, // 0〜100% の2%
+        valueLabel = { "%.0f%%".format(it) },
+    )
+  }
+}
+
+@Composable
+private fun ChoiceButton(text: String, choices: List<Float>, format: (Float) -> String, onSelect: (Float) -> Unit) {
+  var open by remember { mutableStateOf(false) }
+  Box {
+    TextButton(onClick = { open = true }) { Text("$text ▾", style = MaterialTheme.typography.labelLarge) }
+    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+      choices.forEach { c ->
+        DropdownMenuItem(text = { Text(format(c)) }, onClick = {
+          open = false
+          onSelect(c)
+        })
+      }
+    }
+  }
+}
+
+@Composable
+private fun CurrentCard(points: List<BatteryHistoryPoint>, axis: TimeAxis) {
+  val last = points.lastOrNull { it.currentA != null }
+  HistoryCard(
+      label = "平均電流（充電＋／放電−）",
+      value = last?.currentA?.let { "%+.2f".format(it) },
+      unit = "A",
+      sub = { SubText(last?.powerW?.let { "%+.1f W".format(it) } ?: "-- W") },
+  ) {
+    TimeSeriesChart(
+        times = points.map { it.tsMillis },
+        segmentStarts = points.map { it.segmentStart },
+        series = listOf(ChartSeries(points.map { it.currentA }, MaterialTheme.colorScheme.primary)),
+        axis = axis,
+        minSpan = 0.8f, // メーターレンジ -20〜20A の2%
+        valueLabel = { "%.1f".format(it) },
+        zeroLine = true,
+    )
+  }
+}
+
+@Composable
+private fun VoltageCard(points: List<BatteryHistoryPoint>, axis: TimeAxis) {
+  val main = points.lastOrNull { it.main != null }?.main
+  val sub = points.lastOrNull { it.sub != null }?.sub
+  val mainColor = MaterialTheme.colorScheme.primary
+  val subColor = MaterialTheme.colorScheme.onSurface
+  HistoryCard(
+      label = "電圧 main",
+      value = main?.let { "%.3f".format(it) },
+      unit = "V",
+      sub = {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+          Legend("main", mainColor, dashed = false)
+          Legend("sub ${sub?.let { "%.3f V".format(it) } ?: "--"}", subColor, dashed = true)
+        }
+      },
+  ) {
+    TimeSeriesChart(
+        times = points.map { it.tsMillis },
+        segmentStarts = points.map { it.segmentStart },
+        series = listOf(
+            ChartSeries(points.map { it.main }, mainColor),
+            // 色だけで区別させない（色覚によっては見分けにくい）ため、sub は破線にする
+            ChartSeries(points.map { it.sub }, subColor, dashed = true),
+        ),
+        axis = axis,
+        minSpan = 0.08f, // メーターレンジ 11〜15V の2%
+        valueLabel = { "%.1f".format(it) },
+    )
+  }
+}
+
+@Composable
+private fun Legend(text: String, color: Color, dashed: Boolean) {
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    androidx.compose.foundation.Canvas(modifier = Modifier.size(width = 18.dp, height = 8.dp)) {
+      drawLine(
+          color = color,
+          start = androidx.compose.ui.geometry.Offset(0f, size.height / 2),
+          end = androidx.compose.ui.geometry.Offset(size.width, size.height / 2),
+          strokeWidth = 2.dp.toPx(),
+          pathEffect = if (dashed) {
+            androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+          } else {
+            null
+          },
+      )
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp),
+    )
+  }
+}
+
+@Composable
+private fun TempCard(points: List<BatteryHistoryPoint>, axis: TimeAxis) {
+  val last = points.lastOrNull { it.temp != null }?.temp
+  HistoryCard(label = "基板温度", value = last?.let { "%.1f".format(it) }, unit = "°C") {
+    TimeSeriesChart(
+        times = points.map { it.tsMillis },
+        segmentStarts = points.map { it.segmentStart },
+        series = listOf(ChartSeries(points.map { it.temp }, MaterialTheme.colorScheme.primary)),
+        axis = axis,
+        minSpan = 1f,
+        valueLabel = { "%.0f".format(it) },
+    )
+  }
+}
