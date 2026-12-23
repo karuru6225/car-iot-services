@@ -37,6 +37,7 @@ SCHEMA = {
     "chg_start_v": (int, float),
     "chg_stop_v": (int, float),
     "chg_min_diff_v": (int, float),
+    "chg_sub_min_v": (int, float),
     "debug_log": bool,
     "charging": bool,
     "override_next_mode": (str, type(None)),

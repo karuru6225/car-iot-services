@@ -37,6 +37,7 @@ int buildConfigPayload(char *buf, size_t size, bool clearDesired, const char *ov
                     "\"chg_start_v\":%.2f,"
                     "\"chg_stop_v\":%.2f,"
                     "\"chg_min_diff_v\":%.2f,"
+                    "\"chg_sub_min_v\":%.2f,"
                     "\"debug_log\":%s,"
                     "\"charging\":%s,"
                     "\"override_next_mode\":%s,"
@@ -45,7 +46,7 @@ int buildConfigPayload(char *buf, size_t size, bool clearDesired, const char *ov
                     "\"fw_version\":\"" FIRMWARE_VERSION "\""
                     "},\"desired\":null}}",
                     getAhOffset(),
-                    getChgStartV(), getChgStopV(), getChgMinDiffV(),
+                    getChgStartV(), getChgStopV(), getChgMinDiffV(), getChgSubMinV(),
                     getDebugLogEnabled() ? "true" : "false",
                     isCharging() ? "true" : "false",
                     overrideStr, untilStr, defaultModeStr);
@@ -55,6 +56,7 @@ int buildConfigPayload(char *buf, size_t size, bool clearDesired, const char *ov
                   "\"chg_start_v\":%.2f,"
                   "\"chg_stop_v\":%.2f,"
                   "\"chg_min_diff_v\":%.2f,"
+                  "\"chg_sub_min_v\":%.2f,"
                   "\"debug_log\":%s,"
                   "\"charging\":%s,"
                   "\"override_next_mode\":%s,"
@@ -63,7 +65,7 @@ int buildConfigPayload(char *buf, size_t size, bool clearDesired, const char *ov
                   "\"fw_version\":\"" FIRMWARE_VERSION "\""
                   "}}}",
                   getAhOffset(),
-                  getChgStartV(), getChgStopV(), getChgMinDiffV(),
+                  getChgStartV(), getChgStopV(), getChgMinDiffV(), getChgSubMinV(),
                   getDebugLogEnabled() ? "true" : "false",
                   isCharging() ? "true" : "false",
                   overrideStr, untilStr, defaultModeStr);

@@ -230,6 +230,8 @@ float getChgStopV() { return nvsGetFloat("chg_stop_v", 12.5f); }
 void setChgStopV(float v) { nvsSetFloat("chg_stop_v", v); }
 float getChgMinDiffV() { return nvsGetFloat("chg_min_diff_v", 0.3f); }
 void setChgMinDiffV(float v) { nvsSetFloat("chg_min_diff_v", v); }
+float getChgSubMinV() { return nvsGetFloat("chg_sub_min_v", 12.9f); }
+void setChgSubMinV(float v) { nvsSetFloat("chg_sub_min_v", v); }
 
 RTC_DATA_ATTR static bool s_charging = false;
 bool isCharging() { return s_charging; }

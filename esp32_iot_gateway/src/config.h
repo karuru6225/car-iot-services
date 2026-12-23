@@ -111,6 +111,11 @@ void setChgStopV(float v);
 float getChgMinDiffV();
 void setChgMinDiffV(float v);
 
+// サブ低電圧カットしきい値の取得・保存（battery 用、デフォルト: 12.9V）
+// vSub < subMinV なら充電中でも停止する（サブ過放電防止）
+float getChgSubMinV();
+void setChgSubMinV(float v);
+
 // 充電フラグ（RTC メモリ。charge_start/charge_stop コマンドで切り替え）
 bool isCharging();
 void setCharging(bool v);

@@ -215,7 +215,7 @@ ESP32-S3-MINI-1
 `$aws/things/{device_id}/shadow/update` に reported として publish する。
 
 ```json
-{"state":{"reported":{"ah_offset":200,"chg_start_v":11.70,"chg_stop_v":12.50,"chg_min_diff_v":0.30,"debug_log":false,"charging":false,"override_next_mode":null,"continuous_until_time":null,"default_mode":null,"fw_version":"1.25.0+xxxxxxxx"}}}
+{"state":{"reported":{"ah_offset":200,"chg_start_v":11.70,"chg_stop_v":12.50,"chg_min_diff_v":0.30,"chg_sub_min_v":12.90,"debug_log":false,"charging":false,"override_next_mode":null,"continuous_until_time":null,"default_mode":null,"fw_version":"1.25.0+xxxxxxxx"}}}
 ```
 
 クラウドから desired を設定するとデバイスが次回起動時に delta を受け取り NVS に適用する。
@@ -354,7 +354,7 @@ DeepSleep 前に MQTT/GPRS 切断 → `lte.radioOff()` → `LTE_EN=LOW` の順�
 | `"device"` | `mqtt_host`, `board_version`, `debug_log` | MQTT ホスト、基板バージョン（provisioning時に書き込み、`getBoardVersion()`。未設定時は1）、デバッグログ有効フラグ |
 | `"lte"` | `cert_crc` | 証明書 CRC |
 | `"ota"` | `job_id` | 保留中 OTA ジョブ ID |
-| `"battery"` | `ah_offset`, `chg_timeout`, `chg_start_v`, `chg_stop_v`, `chg_min_diff_v` | Ah オフセット、充電タイムアウト（分）、充電開始電圧（V）、充電停止電圧（V）、最小 sub-main 電圧差（V） |
+| `"battery"` | `ah_offset`, `chg_timeout`, `chg_start_v`, `chg_stop_v`, `chg_min_diff_v`, `chg_sub_min_v` | Ah オフセット、充電タイムアウト（分）、充電開始電圧（V）、充電停止電圧（V）、最小 sub-main 電圧差（V）、サブ低電圧カット（V。vSub がこれ未満で充電停止、+0.1V 以上で再開可） |
 | `"switchbot"` | BLE アドレスキー | 監視対象 BLE デバイス一覧 |
 
 ### LTE / MQTT（SIM7080G + AWS IoT Core）

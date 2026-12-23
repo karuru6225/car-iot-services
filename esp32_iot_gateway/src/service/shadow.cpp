@@ -165,6 +165,13 @@ bool shadowPollDelta(uint32_t timeoutMs)
     changed = true;
   }
 
+  if (state["chg_sub_min_v"].is<float>())
+  {
+    setChgSubMinV(state["chg_sub_min_v"].as<float>());
+    logger.printf("[SHADOW] chg_sub_min_v → %.2f\n", getChgSubMinV());
+    changed = true;
+  }
+
   if (state["charging"].is<bool>())
   {
     applyCharging(state["charging"].as<bool>());
