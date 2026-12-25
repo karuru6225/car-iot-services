@@ -92,6 +92,21 @@ void Lte::radioOff()
   logger.println("[LTE] 電源オフ");
 }
 
+// 電源断の保持時間。モデム側の電源の残留電荷が抜けるのを待つ
+static const uint32_t POWER_CYCLE_OFF_MS = 5000;
+
+bool Lte::powerCycle()
+{
+  logger.println("[LTE] モデムの電源を入れ直します...");
+  radioOff();
+  // TXがHIGHのままだと信号線経由でモデムに電流が回り込むため、UARTのピンも切り離す
+  SerialAT.end();
+  delay(POWER_CYCLE_OFF_MS);
+  _lastFailMs = 0; // 直前の失敗によるクールダウンで、復旧後のconnect()が抑制されるのを防ぐ
+  setup();
+  return isConnected();
+}
+
 void Lte::powerOff()
 {
   String resp = sendCmdResp("AT+CPOWD=1", 5000);
