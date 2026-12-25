@@ -98,6 +98,19 @@ Web のトリップ分析が出ないことで初めて気づいた。対策:
   バグがあった。送信成功時のみ続行するように修正
 - refresh_token の有効期限は `infra/mobile_auth.tf` で 365 日に延ばした
 
+### アップロードの直列化と稼働区間の記録（2026/12/25）
+
+接続直後は「接続時の即時送信」と「`valid=false` の尾流し」がほぼ同時に走り、
+`CarIotUploadService` の処理が重なっていた。後発が先に終わると `stopSelf` で Service ごと
+破棄され、先発の `ServiceRuntimeSegment` が `endTs=null` のまま残りうる。null は「今も稼働中」と
+数えられ削除もされないため、比率判定（25%）が自動アップロードを見送り続ける恐れがあった
+（コードレビューで発見。実機での発生は未確認）。対策:
+
+- 起動要求は `Channel` で届いた順に1件ずつ処理する（同じバッチの二重送信も防ぐ）
+- `UploadRuntimeRecorder` が UPLOAD の区間を記録する。`endTs` は最初から値を入れて
+  バッチごとに進め、中断・例外時も確定させる。UPLOAD で null の行は作らない
+- 旧バージョンが残した null の行は、次回のアップロード時に `closeOrphans()` で長さ0として閉じる
+
 ### 実機テスト結果（2026/08/28、Pixel 10a + fakeobd env）
 
 エミュレータでは確認できなかった宿題を実機で全消化した。ESP32 は fakeobd ファームが
@@ -330,6 +343,7 @@ info/karuru/cariot/
 │   └── ServiceRuntimeSegment.kt    # 両Serviceの稼働区間ログ（Entity+Dao）
 ├── upload/
 │   ├── RuntimeSegmentThrottle.kt   # dataSync 6時間上限へのスロットリング判定、純粋ロジック、TDD済み
+│   ├── UploadRuntimeRecorder.kt    # アップロードの稼働区間を記録（中断されてもendTsを残す）
 │   └── ObdUploader.kt              # JSON変換（TDD済み）+ OkHttpでのバッチ送信
 ├── location/
 │   └── LocationTracker.kt          # FusedLocationProviderClientで直近位置をキャッシュするだけの薄いクラス
