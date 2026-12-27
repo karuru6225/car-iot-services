@@ -345,6 +345,20 @@ ch0 = `readADC_Differential_0_1()`（サブバッテリー）、ch1 = `readADC_D
 DeepSleep 前に MQTT/GPRS 切断 → `lte.radioOff()` → `LTE_EN=LOW` の順で電源を落とす。
 スリープ中の SIM7080G 消費電流を遮断できる。
 
+#### CONTINUOUS中のモデム固着からの復旧（LinkWatchdog）
+
+`queue.flush()` 後も未送信が残るサイクルが2回続いたら、`lte.powerCycle()` で LTE_EN を5秒落として
+`lte.setup()` からやり直す（`domain/link_watchdog`、呼び出しは `main.cpp` の `loop()`）。再試行は15分以上空ける。
+
+- **経緯（2026-12-24）**: BLE接続でCONTINUOUSに留まっている間、17:20〜19:26（JST）の約2時間、
+  バッテリーデータが1件も届かなかった。19:25のBLE切断後、19:30のDeepSleep起床で `lte.setup()` が
+  走った直後に滞留分がまとめて届いた。途中の約50分は走行中で場所が変わっても復帰しておらず、
+  圏外ではなくモデム側の固着と判断した。モデムが固着した根本原因は未特定
+- **`lte.connect()` だけでは直らない**: ネットワーク登録を最大60秒待つだけで、モデムの状態は初期化しない。
+  この待ちの間はBLE Notifyも止まる（同日のOBDデータに5分ごと約65秒の欠落として現れている）
+- **圏外との区別はしない**: 本当に圏外でも電源を入れ直すが、15分間隔に抑えている
+- 復旧後はMQTTセッションが新しくなるため、Shadow deltaを購読し直す
+
 ### NVS 永続化
 
 `nvs.h` を直接使用。namespace は用途ごとに分離:

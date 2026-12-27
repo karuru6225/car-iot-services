@@ -49,6 +49,7 @@
 #include "device/can.h"
 
 #include "domain/ble_targets.h"
+#include "domain/link_watchdog.h"
 #include "domain/telemetry.h"
 #include "service/menu.h"
 #include "service/pubqueue.h"
@@ -73,6 +74,10 @@ static JsonTelemetryEncoder g_encoder;
 #include <driver/gpio.h>
 
 static esp_sleep_wakeup_cause_t g_wakeupCause = ESP_SLEEP_WAKEUP_UNDEFINED;
+
+// CONTINUOUS滞在中の送信経路の固着検知。DeepSleepすると初期化されるが、その場合は
+// 起床時のlte.setup()でモデムの電源が入り直るため問題ない
+static LinkWatchdog g_linkWatchdog;
 
 void setup()
 {
@@ -226,6 +231,17 @@ void loop()
   publishBattery(modeCtx.lastResult().reading);
   publishDiagnostics();
   queue.flush();
+  if (g_linkWatchdog.onCycle(queue.empty(), millis()))
+  {
+    logger.printf("[MAIN] 送信停止が継続（未送信%d件）→ モデム再起動\n", queue.size());
+    oledPrint("LTE restarting...");
+    if (lte.powerCycle())
+    {
+      queue.flush();
+      shadowSetup(); // MQTTセッションが新しくなりdeltaの購読が消えているため張り直す
+      shadowPublishConfig();
+    }
+  }
   // flush()はRTCメモリのみ操作しSPIFFSには触れない。ここでも同期しておかないと、
   // 圏内復帰でflush()がRTCキューを空にした直後にCONTINUOUSへ昇格した場合、
   // DeepSleepModeHandler::run()のsave()が呼ばれずSPIFFS上に送信済みデータが
