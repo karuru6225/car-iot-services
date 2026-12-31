@@ -31,7 +31,7 @@ resource "aws_cognito_user_pool_client" "car_dashboard" {
   token_validity_units {
     access_token = "hours"
   }
-  access_token_validity = 1
+  access_token_validity = 24 # M2Mのトークンは発行のたびに課金されるので、上限まで延ばして使い回す
 }
 
 resource "aws_lambda_function" "car_dashboard" {
