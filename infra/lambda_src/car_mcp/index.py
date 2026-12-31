@@ -23,6 +23,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from carmcp import battery, trips
 from carmcp.aws import AthenaError, AwsGateway
 from carmcp.config import load_config
+from carmcp.http import has_scope, respond
 from carmcp.protocol import PARSE_ERROR, INVALID_REQUEST, Tool, ToolError, error, handle
 from carmcp.thresholds import HISTORY_MAX_DAYS, SEND_INTERVAL_SEC, TRIPS_MAX_DAYS
 
@@ -104,31 +105,14 @@ TOOLS = [
 ]
 
 
-def _http(status: int, body: dict | None = None, headers: dict | None = None) -> dict:
-    return {
-        "statusCode": status,
-        "headers": {"Content-Type": "application/json", **(headers or {})},
-        "body": "" if body is None else json.dumps(body, ensure_ascii=False),
-    }
-
-
-def _has_scope(event: dict) -> bool:
-    try:
-        jwt = event["requestContext"]["authorizer"]["jwt"]
-    except (KeyError, TypeError):
-        return False
-    scopes = jwt.get("scopes") or jwt.get("claims", {}).get("scope", "").split()
-    return REQUIRED_SCOPE in scopes
-
-
 def handler(event, context):
-    if not _has_scope(event):
-        return _http(403, {"error": "forbidden"})
+    if not has_scope(event, REQUIRED_SCOPE):
+        return respond(403, {"error": "forbidden"})
 
     # ステートレスでサーバから送るものが無いので、SSEのGETやセッション終了のDELETEは受けない
     # （仕様上405で「このサーバはSSEストリームを提供しない」を表す）
     if event["requestContext"]["http"]["method"] != "POST":
-        return _http(405, None, {"Allow": "POST"})
+        return respond(405, None, {"Allow": "POST"})
 
     body = event.get("body") or ""
     if event.get("isBase64Encoded"):
@@ -136,11 +120,11 @@ def handler(event, context):
     try:
         message = json.loads(body)
     except json.JSONDecodeError:
-        return _http(400, error(None, PARSE_ERROR, "parse error"))
+        return respond(400, error(None, PARSE_ERROR, "parse error"))
     if isinstance(message, list):
-        return _http(400, error(None, INVALID_REQUEST, "batch requests are not supported"))
+        return respond(400, error(None, INVALID_REQUEST, "batch requests are not supported"))
 
     response = handle(message, TOOLS, INSTRUCTIONS)
     if response is None:
-        return _http(202)
-    return _http(200, response)
+        return respond(202)
+    return respond(200, response)

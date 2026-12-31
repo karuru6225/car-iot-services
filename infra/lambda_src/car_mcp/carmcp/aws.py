@@ -10,6 +10,7 @@ import time
 from datetime import datetime, timedelta
 
 import boto3
+from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
 from .config import Config
@@ -49,6 +50,7 @@ class AwsGateway:
     def __init__(self, cfg: Config, session: boto3.Session | None = None):
         session = session or boto3.Session()
         self._cfg = cfg
+        self._session = session
         self._athena = session.client("athena")
         self._s3 = session.client("s3")
         self._iot_data = session.client("iot-data", endpoint_url=cfg.iot_endpoint)
@@ -130,3 +132,16 @@ class AwsGateway:
         except self._iot_data.exceptions.ResourceNotFoundException:
             return None
         return json.loads(resp["payload"].read())
+
+    def shadow_events(self, device_id: str, start: int, end: int) -> list[dict]:
+        """start〜end（エポック秒、両端含む）にShadowのreportedが変わった記録を古い順に返す。
+        各要素は {"ts": エポック秒, "changes": {キー: {"from": 前, "to": 後}}}（shadow_events Lambdaが書く）。"""
+        table = self._session.resource("dynamodb").Table(self._cfg.shadow_events_table)
+        kwargs = {"KeyConditionExpression": Key("device_id").eq(device_id) & Key("ts").between(start, end)}
+        found: list[dict] = []
+        while True:
+            page = table.query(**kwargs)
+            found.extend({"ts": int(i["ts"]), "changes": i["changes"]} for i in page["Items"])
+            if "LastEvaluatedKey" not in page:
+                return found
+            kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]

@@ -18,6 +18,7 @@ class Config:
     athena_database: str
     athena_workgroup: str
     iot_endpoint: str  # https://xxxx-ats.iot.{region}.amazonaws.com
+    shadow_events_table: str  # Shadowの変化の記録（DynamoDB）。使うのはdashboard.pyだけで、無ければ空
     expose_location: bool  # トリップの開始/終了地点名を会話モデルへ渡すか（既定: 渡さない）
 
 
@@ -52,5 +53,6 @@ def load_config(env: Mapping[str, str] = os.environ) -> Config:
         athena_database=_require_id("ATHENA_DATABASE", _require(env, "ATHENA_DATABASE")),
         athena_workgroup=_require(env, "ATHENA_WORKGROUP"),
         iot_endpoint=_require(env, "IOT_ENDPOINT"),
+        shadow_events_table=env.get("SHADOW_EVENTS_TABLE", "").strip(),
         expose_location=env.get("EXPOSE_LOCATION", "false").strip().lower() == "true",
     )
