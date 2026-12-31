@@ -137,6 +137,12 @@ resource "aws_iam_role_policy" "lambda_car_mcp" {
         Action   = "iot:GetThingShadow"
         Resource = "arn:aws:iot:${var.aws_region}:${data.aws_caller_identity.current.account_id}:thing/${var.car_mcp_device_id}"
       },
+      {
+        # 充電リレーのON/OFFの履歴。同じロールを使うcar_dashboard（car_dashboard.tf）が読む
+        Effect   = "Allow"
+        Action   = "dynamodb:Query"
+        Resource = aws_dynamodb_table.shadow_events.arn
+      },
     ]
   })
 }
