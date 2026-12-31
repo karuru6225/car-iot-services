@@ -105,6 +105,11 @@ output "car_dashboard_url" {
   value = "${aws_apigatewayv2_api.main.api_endpoint}/dashboard/battery"
 }
 
+output "dashboard_share_url" {
+  description = "家のサーバーがダッシュボードの文を置き、家の外の端末が読む所"
+  value       = "${aws_apigatewayv2_api.main.api_endpoint}/dashboard/latest"
+}
+
 output "car_dashboard_scope" {
   description = "トークン要求時に指定するスコープ"
   value       = local.car_dashboard_scope

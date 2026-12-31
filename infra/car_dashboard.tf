@@ -5,7 +5,8 @@
 # こちらのトークンで /mcp や既存ルートも呼べない。
 
 locals {
-  car_dashboard_scope = "${aws_cognito_resource_server.car_dashboard.identifier}/read"
+  car_dashboard_scope       = "${aws_cognito_resource_server.car_dashboard.identifier}/read"
+  car_dashboard_write_scope = "${aws_cognito_resource_server.car_dashboard.identifier}/write"
 }
 
 resource "aws_cognito_resource_server" "car_dashboard" {
@@ -17,6 +18,11 @@ resource "aws_cognito_resource_server" "car_dashboard" {
     scope_name        = "read"
     scope_description = "ダッシュボード用の電池の時系列の読み取り"
   }
+
+  scope {
+    scope_name        = "write"
+    scope_description = "家の外の端末に渡す文の書き込み（dashboard_share.tf）"
+  }
 }
 
 resource "aws_cognito_user_pool_client" "car_dashboard" {
@@ -25,7 +31,7 @@ resource "aws_cognito_user_pool_client" "car_dashboard" {
 
   generate_secret                      = true
   allowed_oauth_flows                  = ["client_credentials"]
-  allowed_oauth_scopes                 = [local.car_dashboard_scope]
+  allowed_oauth_scopes                 = [local.car_dashboard_scope, local.car_dashboard_write_scope]
   allowed_oauth_flows_user_pool_client = true
 
   token_validity_units {

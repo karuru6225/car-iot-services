@@ -51,6 +51,7 @@ Terraform で管理。主要リソース：
 | ACM 証明書（us-east-1） | CloudFront 用 TLS 証明書 |
 | Lambda `car_mcp` + Cognito M2M クライアント | mnemosyne（個人用AIアシスタント）向けの読み取り専用 MCP サーバ（`ANY /mcp`、専用 JWT Authorizer）。詳細は `HANDOFF_mnemosyne.md` 8章 |
 | Lambda `car_dashboard` + Cognito M2M クライアント | 電子ペーパー端末のダッシュボード向けに、24時間分の電圧・積算電荷量・充電リレーの履歴を返す読み取り専用 API（`GET /dashboard/battery`、専用 JWT Authorizer）。コードは `car_mcp` と共用（`car_mcp/dashboard.py`） |
+| Lambda `dashboard_share` | 家のサーバーがまとめたダッシュボードの文（外気温と電池の24時間分）を S3 `dashboard/latest.txt` に1つだけ預かり、家の外の端末に渡す（`PUT`/`GET /dashboard/latest`）。PUT は `car_dashboard` のクライアントのスコープ `car-dashboard/write`、GET は家のサーバーが端末に渡した合言葉で、AWS にはその SHA-256 だけを置く |
 
 ## Web 管理画面（web/index.html）
 
