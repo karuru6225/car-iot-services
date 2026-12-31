@@ -9,6 +9,7 @@ extern void testSetAhOffset(int32_t v);
 extern void testSetChgStartV(float v);
 extern void testSetChgStopV(float v);
 extern void testSetChgMinDiffV(float v);
+extern void testSetChgSubMinV(float v);
 extern void testSetDebugLogEnabled(bool v);
 
 void setUp(void)
@@ -17,6 +18,7 @@ void setUp(void)
   testSetChgStartV(12.0f);
   testSetChgStopV(14.0f);
   testSetChgMinDiffV(0.3f);
+  testSetChgSubMinV(12.9f);
   testSetDebugLogEnabled(false);
   setCharging(false);
 }
@@ -27,7 +29,7 @@ void tearDown(void) {}
 // 足し忘れる/消し忘れるドリフトが起きやすい（コードレビューで指摘済み）ため、
 // 「両方に全フィールドが揃っている」ことをテストで縛る。
 static const char *kReportedFields[] = {
-    "\"ah_offset\"", "\"chg_start_v\"", "\"chg_stop_v\"", "\"chg_min_diff_v\"",
+    "\"ah_offset\"", "\"chg_start_v\"", "\"chg_stop_v\"", "\"chg_min_diff_v\"", "\"chg_sub_min_v\"",
     "\"debug_log\"", "\"charging\"", "\"override_next_mode\"", "\"continuous_until_time\"",
     "\"default_mode\"", "\"fw_version\"",
 };
@@ -121,6 +123,7 @@ static void test_build_config_payload_longest_case_fits_buffer(void)
   testSetChgStartV(99.99f);
   testSetChgStopV(99.99f);
   testSetChgMinDiffV(99.99f);
+  testSetChgSubMinV(99.99f);
   testSetDebugLogEnabled(false);
   setCharging(false);
 

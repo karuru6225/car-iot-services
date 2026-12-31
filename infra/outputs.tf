@@ -98,3 +98,28 @@ output "car_mcp_client_secret" {
   value     = aws_cognito_user_pool_client.car_mcp.client_secret
   sensitive = true
 }
+
+# ─── car_dashboard（家のサーバー向け 電池の時系列API）への接続情報。トークンの取得先は car_mcp_token_endpoint と同じ ───
+
+output "car_dashboard_url" {
+  value = "${aws_apigatewayv2_api.main.api_endpoint}/dashboard/battery"
+}
+
+output "dashboard_share_url" {
+  description = "家のサーバーがダッシュボードの文を置き、家の外の端末が読む所"
+  value       = "${aws_apigatewayv2_api.main.api_endpoint}/dashboard/latest"
+}
+
+output "car_dashboard_scope" {
+  description = "トークン要求時に指定するスコープ"
+  value       = local.car_dashboard_scope
+}
+
+output "car_dashboard_client_id" {
+  value = aws_cognito_user_pool_client.car_dashboard.id
+}
+
+output "car_dashboard_client_secret" {
+  value     = aws_cognito_user_pool_client.car_dashboard.client_secret
+  sensitive = true
+}

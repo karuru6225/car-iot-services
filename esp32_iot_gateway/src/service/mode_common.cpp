@@ -33,7 +33,7 @@ void updateChargingState()
 {
   float vMain = modeCtx.lastResult().reading.main.voltage;
   float vSub = modeCtx.lastResult().reading.sub.voltage;
-  ChargingThresholds th{getChgStartV(), getChgStopV(), getChgMinDiffV()};
+  ChargingThresholds th{getChgStartV(), getChgStopV(), getChgMinDiffV(), getChgSubMinV()};
 
   bool wasCharging = isCharging();
   bool shouldCharge = decideCharging(vMain, vSub, wasCharging, th);
@@ -45,8 +45,8 @@ void updateChargingState()
   if (shouldCharge)
     logger.printf("[MAIN] auto charge ON  vMain=%.2fV < startV=%.2fV diff=%.2fV\n", vMain, th.startV, diff);
   else
-    logger.printf("[MAIN] auto charge OFF vMain=%.2fV stopV=%.2fV diff=%.2fV minDiff=%.2fV\n",
-                  vMain, th.stopV, diff, th.minDiff);
+    logger.printf("[MAIN] auto charge OFF vMain=%.2fV stopV=%.2fV diff=%.2fV minDiff=%.2fV vSub=%.2fV subMinV=%.2fV\n",
+                  vMain, th.stopV, diff, th.minDiff, vSub, th.subMinV);
 }
 
 uint32_t secsToNextBoundary()

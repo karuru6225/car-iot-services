@@ -6,6 +6,9 @@ param(
 
   [string]$Profile = '',
 
+  # output only: copy this one value to the clipboard without printing it
+  [string]$Name = '',
+
   [switch]$AutoApprove
 )
 
@@ -16,6 +19,7 @@ param(
 #   .\manage.ps1 plan   -Profile myprofile
 #   .\manage.ps1 destroy
 #   .\manage.ps1 output
+#   .\manage.ps1 output -Name car_dashboard_client_secret   (to clipboard, not printed)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -74,7 +78,14 @@ elseif ($Action -eq 'apply') {
 }
 elseif ($Action -eq 'output') {
   Write-Host '==> terraform output'
-  terraform output
+  if ($Name) {
+    $value = terraform output -raw $Name
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    Set-Clipboard -Value $value
+    Write-Host "Copied to clipboard: $Name"
+  } else {
+    terraform output
+  }
 }
 elseif ($Action -eq 'destroy') {
   if (-not $AutoApprove) {

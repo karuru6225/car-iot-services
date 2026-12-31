@@ -11,8 +11,8 @@ object RuntimeSegmentThrottle {
   private const val SKIP_THRESHOLD_RATIO = 0.25
 
   // [windowStart, now]の範囲内でセグメントが占める時間の合計(ms)を返す。
-  // endTs=null（Serviceが実行中、または強制終了されendTs更新前に終わった）はnowまで
-  // 稼働しているとみなし、安全側に倒す。
+  // endTs=null（FOREGROUND側のServiceが実行中、または強制終了されendTs更新前に終わった）は
+  // nowまで稼働しているとみなす。UPLOAD側はnullの行を作らない（UploadRuntimeRecorder）。
   fun overlappingRuntimeMs(segments: List<RuntimeSegment>, windowStart: Long, now: Long): Long {
     return segments.sumOf { seg ->
       val start = maxOf(seg.startTs, windowStart)

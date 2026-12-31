@@ -21,15 +21,15 @@ def cfg() -> Config:
         athena_database="iot_monitor",
         athena_workgroup="iot-monitor",
         iot_endpoint="https://example-ats.iot.ap-northeast-1.amazonaws.com",
+        shadow_events_table="shadow-events",
         expose_location=False,
     )
 
 
-@pytest.fixture
-def car_mcp(monkeypatch):
-    """index.pyを毎回新しいモジュールとしてロードし、AWSへの読み取りを偽物に差し替えて返す。
-    index.pyはロード時に環境変数を読みboto3のクライアントを作るので、先に環境変数を入れる。"""
-    for name, value in {
+def _load(monkeypatch, name):
+    """入口のファイルを毎回新しいモジュールとしてロードし、AWSへの読み取りを偽物に差し替えて返す。
+    ロード時に環境変数を読みboto3のクライアントを作るので、先に環境変数を入れる。"""
+    for key, value in {
         "AWS_ACCESS_KEY_ID": "testing",
         "AWS_SECRET_ACCESS_KEY": "testing",
         "AWS_DEFAULT_REGION": "ap-northeast-1",
@@ -38,10 +38,21 @@ def car_mcp(monkeypatch):
         "ATHENA_DATABASE": "iot_monitor",
         "ATHENA_WORKGROUP": "iot-monitor",
         "IOT_ENDPOINT": "https://example-ats.iot.ap-northeast-1.amazonaws.com",
+        "SHADOW_EVENTS_TABLE": "shadow-events",
     }.items():
-        monkeypatch.setenv(name, value)
-    spec = importlib.util.spec_from_file_location("car_mcp_index", os.path.join(_LAMBDA_DIR, "index.py"))
+        monkeypatch.setenv(key, value)
+    spec = importlib.util.spec_from_file_location(f"car_mcp_{name}", os.path.join(_LAMBDA_DIR, f"{name}.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "gw", FakeGateway())
     return module
+
+
+@pytest.fixture
+def car_mcp(monkeypatch):
+    return _load(monkeypatch, "index")
+
+
+@pytest.fixture
+def dashboard(monkeypatch):
+    return _load(monkeypatch, "dashboard")

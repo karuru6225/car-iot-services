@@ -215,7 +215,7 @@ ESP32-S3-MINI-1
 `$aws/things/{device_id}/shadow/update` に reported として publish する。
 
 ```json
-{"state":{"reported":{"ah_offset":200,"chg_start_v":11.70,"chg_stop_v":12.50,"chg_min_diff_v":0.30,"debug_log":false,"charging":false,"override_next_mode":null,"continuous_until_time":null,"default_mode":null,"fw_version":"1.25.0+xxxxxxxx"}}}
+{"state":{"reported":{"ah_offset":200,"chg_start_v":11.70,"chg_stop_v":12.50,"chg_min_diff_v":0.30,"chg_sub_min_v":12.90,"debug_log":false,"charging":false,"override_next_mode":null,"continuous_until_time":null,"default_mode":null,"fw_version":"1.25.0+xxxxxxxx"}}}
 ```
 
 クラウドから desired を設定するとデバイスが次回起動時に delta を受け取り NVS に適用する。
@@ -345,6 +345,20 @@ ch0 = `readADC_Differential_0_1()`（サブバッテリー）、ch1 = `readADC_D
 DeepSleep 前に MQTT/GPRS 切断 → `lte.radioOff()` → `LTE_EN=LOW` の順で電源を落とす。
 スリープ中の SIM7080G 消費電流を遮断できる。
 
+#### CONTINUOUS中のモデム固着からの復旧（LinkWatchdog）
+
+`queue.flush()` 後も未送信が残るサイクルが2回続いたら、`lte.powerCycle()` で LTE_EN を5秒落として
+`lte.setup()` からやり直す（`domain/link_watchdog`、呼び出しは `main.cpp` の `loop()`）。再試行は15分以上空ける。
+
+- **経緯（2026-12-24）**: BLE接続でCONTINUOUSに留まっている間、17:20〜19:26（JST）の約2時間、
+  バッテリーデータが1件も届かなかった。19:25のBLE切断後、19:30のDeepSleep起床で `lte.setup()` が
+  走った直後に滞留分がまとめて届いた。途中の約50分は走行中で場所が変わっても復帰しておらず、
+  圏外ではなくモデム側の固着と判断した。モデムが固着した根本原因は未特定
+- **`lte.connect()` だけでは直らない**: ネットワーク登録を最大60秒待つだけで、モデムの状態は初期化しない。
+  この待ちの間はBLE Notifyも止まる（同日のOBDデータに5分ごと約65秒の欠落として現れている）
+- **圏外との区別はしない**: 本当に圏外でも電源を入れ直すが、15分間隔に抑えている
+- 復旧後はMQTTセッションが新しくなるため、Shadow deltaを購読し直す
+
 ### NVS 永続化
 
 `nvs.h` を直接使用。namespace は用途ごとに分離:
@@ -354,7 +368,7 @@ DeepSleep 前に MQTT/GPRS 切断 → `lte.radioOff()` → `LTE_EN=LOW` の順�
 | `"device"` | `mqtt_host`, `board_version`, `debug_log` | MQTT ホスト、基板バージョン（provisioning時に書き込み、`getBoardVersion()`。未設定時は1）、デバッグログ有効フラグ |
 | `"lte"` | `cert_crc` | 証明書 CRC |
 | `"ota"` | `job_id` | 保留中 OTA ジョブ ID |
-| `"battery"` | `ah_offset`, `chg_timeout`, `chg_start_v`, `chg_stop_v`, `chg_min_diff_v` | Ah オフセット、充電タイムアウト（分）、充電開始電圧（V）、充電停止電圧（V）、最小 sub-main 電圧差（V） |
+| `"battery"` | `ah_offset`, `chg_timeout`, `chg_start_v`, `chg_stop_v`, `chg_min_diff_v`, `chg_sub_min_v` | Ah オフセット、充電タイムアウト（分）、充電開始電圧（V）、充電停止電圧（V）、最小 sub-main 電圧差（V）、サブ低電圧カット（V。vSub がこれ未満で充電停止、+0.1V 以上で再開可） |
 | `"switchbot"` | BLE アドレスキー | 監視対象 BLE デバイス一覧 |
 
 ### LTE / MQTT（SIM7080G + AWS IoT Core）

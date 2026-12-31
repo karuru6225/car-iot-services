@@ -15,7 +15,6 @@ import info.karuru.cariot.auth.SessionExpiredNotifier
 import info.karuru.cariot.db.CarIotDatabase
 import info.karuru.cariot.db.SERVICE_KIND_FOREGROUND
 import info.karuru.cariot.db.SERVICE_KIND_UPLOAD
-import info.karuru.cariot.db.ServiceRuntimeSegment
 import info.karuru.cariot.db.ServiceRuntimeSegmentDao
 import info.karuru.cariot.state.CarIotState
 import info.karuru.cariot.upload.ObdUploader
@@ -23,12 +22,14 @@ import info.karuru.cariot.upload.RuntimeSegment
 import info.karuru.cariot.upload.RuntimeSegmentThrottle
 import info.karuru.cariot.upload.UploadOutcome
 import info.karuru.cariot.upload.UploadResult
+import info.karuru.cariot.upload.UploadRuntimeRecorder
 import info.karuru.cariot.upload.UploadStatus
 import info.karuru.cariot.upload.UploadStatusStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
 private const val TAG = "CarIotUploadService"
@@ -45,17 +46,26 @@ const val EXTRA_MANUAL_UPLOAD = "info.karuru.cariot.extra.MANUAL_UPLOAD"
 // 起動のたびにスロットリング判定→未送信バッチを尽きるまで送信→stopSelf()する一回限りの処理で、
 // CarIotForegroundServiceと違って常駐しない。
 class CarIotUploadService : Service() {
+  private data class UploadRequest(val startId: Int, val manual: Boolean)
+
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+  // 起動要求は届いた順に1件ずつ処理する。並行に走らせると同じバッチを二重送信するうえ、
+  // 後発が先に終わったときのstopSelf(最新のstartId)でServiceごと破棄され、先発が中断される。
+  private val requests = Channel<UploadRequest>(Channel.UNLIMITED)
 
   override fun onCreate() {
     super.onCreate()
     createNotificationChannel()
     startForeground(NOTIFICATION_ID, buildNotification())
+    scope.launch {
+      for (request in requests) runUpload(request.startId, request.manual)
+    }
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val manual = intent?.getBooleanExtra(EXTRA_MANUAL_UPLOAD, false) ?: false
-    scope.launch { runUpload(startId, manual) }
+    requests.trySend(UploadRequest(startId, manual))
     return START_NOT_STICKY
   }
 
@@ -66,13 +76,12 @@ class CarIotUploadService : Service() {
   @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
   override fun onTimeout(startId: Int, fgsType: Int) {
     Log.w(TAG, "6時間上限に到達したため強制終了")
-    stopSelf(startId)
+    // 待ち行列に後続の要求があっても必ず止める（stopSelf(startId)だと最新のIDでなければ止まらない）
+    stopSelf()
   }
 
   override fun onDestroy() {
-    // 実行中のrunUpload()が完了する前にここへ来た場合、ServiceRuntimeSegmentのendTsは
-    // nullのまま残る。集計側(RuntimeSegmentThrottle)がendTs=nullをnowまで稼働中とみなし
-    // 安全側に倒す設計のため、ここで無理にcloseしようとする必要はない。
+    // 実行中のrunUpload()が中断されても、稼働区間はUploadRuntimeRecorderが閉じる。
     scope.cancel()
     super.onDestroy()
   }
@@ -93,6 +102,9 @@ class CarIotUploadService : Service() {
     val now = System.currentTimeMillis()
     val windowStart = now - RUNTIME_WINDOW_MS
 
+    // 旧バージョンがendTs=nullのまま残した区間を閉じる（現在はnullの行を作らない）
+    segmentDao.closeOrphans(SERVICE_KIND_UPLOAD)
+
     val uploadRuntimeMs = runtimeMs(segmentDao, SERVICE_KIND_UPLOAD, windowStart, now)
     val foregroundRuntimeMs = runtimeMs(segmentDao, SERVICE_KIND_FOREGROUND, windowStart, now)
     // 手動送信はユーザーが画面を見ながら1回押すものなので比率判定をかけない。BLE未接続中は
@@ -106,10 +118,15 @@ class CarIotUploadService : Service() {
     }
 
     segmentDao.deleteOlderThan(windowStart)
-    val segmentId = segmentDao.insert(
-        ServiceRuntimeSegment(kind = SERVICE_KIND_UPLOAD, startTs = now, endTs = null),
-    )
+    UploadRuntimeRecorder(segmentDao).record { touch -> sendPending(db, statusStore, touch) }
+    stopSelf(startId)
+  }
 
+  private suspend fun sendPending(
+      db: CarIotDatabase,
+      statusStore: UploadStatusStore,
+      touch: suspend () -> Unit,
+  ) {
     // BLE接続中はそのデバイス名を使い、次回の未接続時の手動送信用に保存しておく。
     // 未接続（手動送信）なら最後に接続したデバイス名を使う。
     val connectedName = CarIotState.deviceName.value
@@ -127,6 +144,7 @@ class CarIotUploadService : Service() {
       var result: UploadResult
       do {
         result = uploader.uploadOnce(deviceId)
+        touch()
       } while (result == UploadResult.SENT)
 
       if (result == UploadResult.AUTH_REQUIRED) {
@@ -143,9 +161,6 @@ class CarIotUploadService : Service() {
       }
       recordStatus(statusStore, outcome, uploader.sentCount)
     }
-
-    segmentDao.close(segmentId, System.currentTimeMillis())
-    stopSelf(startId)
   }
 
   private fun recordStatus(store: UploadStatusStore, outcome: UploadOutcome, sentCount: Int) {

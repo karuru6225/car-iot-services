@@ -6,10 +6,11 @@ class FakeGateway:
     """AwsGatewayと同じメソッドを持つ偽物。S3はキー→本文のdict、Athenaは返す行を順に積んでおく。"""
 
     def __init__(self, objects: dict[str, str] | None = None, query_results: list[list[dict]] | None = None,
-                 shadow: dict | None = None):
+                 shadow: dict | None = None, events: list[dict] | None = None):
         self.objects = objects or {}
         self.query_results = list(query_results or [])
         self.shadow = shadow
+        self.events = events or []
         self.queries: list[str] = []
 
     def query(self, sql: str) -> list[dict]:
@@ -31,3 +32,6 @@ class FakeGateway:
 
     def get_shadow(self, thing_name: str) -> dict | None:
         return self.shadow
+
+    def shadow_events(self, device_id: str, start: int, end: int) -> list[dict]:
+        return [e for e in self.events if start <= e["ts"] <= end]
